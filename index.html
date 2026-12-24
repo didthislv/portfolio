@@ -425,6 +425,22 @@
         }
         #fx-light  { z-index: -5; filter: blur(6px); transform: scale(1.05); }
         #fx-shadow { z-index: -4; filter: blur(9px); }
+        /* ===== Ziemassvētku Salaveča kamanas aiz peles kursora ===== */
+        #santa-cursor {
+            position: fixed; left: 0; top: 0;
+            width: clamp(110px, 15vw, 210px); height: auto;
+            pointer-events: none; user-select: none; -webkit-user-drag: none;
+            z-index: 9998; opacity: 0;
+            transition: opacity .5s ease;
+            will-change: transform;
+            filter: drop-shadow(0 6px 10px rgba(0,0,0,.35));
+        }
+        #santa-cursor.on { opacity: 1; }
+        .santa-spark {
+            position: fixed; left: 0; top: 0; z-index: 9997;
+            pointer-events: none; color: #ffe27a; line-height: 1;
+            text-shadow: 0 0 6px rgba(255,226,122,.9), 0 0 12px rgba(255,255,255,.6);
+        }
     </style>
 </head>
 <body class="en">
@@ -829,5 +845,108 @@
         if (reduce) window.addEventListener('pointermove', function () { requestAnimationFrame(frame); }, { passive: true });
     })();
     </script>
+    <script>
+    /* Salaveča kamanas, kas seko peles kursoram (3D efekts nav vajadzīgs – tikai viegls JS) */
+    (function () {
+        if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+        var img = new Image();
+        img.id = 'santa-cursor';
+        img.alt = '';
+        img.setAttribute('aria-hidden', 'true');
+        img.draggable = false;
+        img.src = 'santa-sleigh.png';
+        document.body.appendChild(img);
+
+        // "Deguna" punkts (vadošā brieža purns) attēlā – tieši šo punktu tur pie kursora
+        var NOSE_X = 0.96, NOSE_Y = 0.30;
+        var OFFSET_X = 26, OFFSET_Y = 12;      // lai pats kursors paliek redzams
+
+        var target = { x: -999, y: -999 }, pos = { x: -999, y: -999 };
+        var prev = { x: -999, y: -999 };
+        var facing = 1, flip = 1, angle = 0;   // facing: 1 = pa labi, -1 = pa kreisi
+        var vxS = 0, vyS = 0;
+        var active = false, hideTimer = null, lastSpark = 0, w = 0, h = 0;
+
+        function measure() {
+            w = img.offsetWidth; h = img.offsetHeight;
+            img.style.transformOrigin = (NOSE_X * w) + 'px ' + (NOSE_Y * h) + 'px';
+        }
+        img.addEventListener('load', measure);
+        window.addEventListener('resize', measure);
+
+        function show() { active = true; img.classList.add('on'); }
+        function hide() { active = false; img.classList.remove('on'); }
+
+        window.addEventListener('pointermove', function (e) {
+            if (!w) measure();
+            target.x = e.clientX; target.y = e.clientY;
+            if (pos.x < -900) { pos.x = prev.x = target.x; pos.y = prev.y = target.y; }
+            show();
+            clearTimeout(hideTimer);
+            if (e.pointerType !== 'mouse') hideTimer = setTimeout(hide, 2500);   // skārienekrānā pēc brīža pazūd
+        }, { passive: true });
+        document.documentElement.addEventListener('mouseleave', hide);
+        document.documentElement.addEventListener('mouseenter', function () { if (target.x > -900) show(); });
+
+        function sparkle(x, y) {
+            var el = document.createElement('span');
+            el.className = 'santa-spark';
+            el.textContent = Math.random() < .5 ? '✦' : '❄';
+            var size = 8 + Math.random() * 9;
+            el.style.fontSize = size + 'px';
+            el.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+            document.body.appendChild(el);
+            var dx = (Math.random() - .5) * 30, dy = 30 + Math.random() * 40;
+            var a = el.animate([
+                { transform: 'translate(' + x + 'px,' + y + 'px) scale(1) rotate(0deg)', opacity: 1 },
+                { transform: 'translate(' + (x + dx) + 'px,' + (y + dy) + 'px) scale(.3) rotate(180deg)', opacity: 0 }
+            ], { duration: 800 + Math.random() * 500, easing: 'ease-out' });
+            a.onfinish = function () { el.remove(); };
+        }
+
+        function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+        function frame(t) {
+            if (w) {
+                // mīksta sekošana – kamanas nedaudz atpaliek no kursora
+                pos.x += (target.x - pos.x) * .09;
+                pos.y += (target.y - pos.y) * .09;
+
+                var vx = pos.x - prev.x, vy = pos.y - prev.y;
+                prev.x = pos.x; prev.y = pos.y;
+                vxS += (vx - vxS) * .15; vyS += (vy - vyS) * .15;
+
+                // virziens (ar nelielu histerēzi, lai nemirgo)
+                if (vxS > .6) facing = 1; else if (vxS < -.6) facing = -1;
+                flip += (facing - flip) * .14;                   // plūstošs apgrieziens
+
+                // sasvēršanās atkarībā no kustības augšup/lejup
+                var tilt = Math.atan2(vyS, Math.abs(vxS) + 1.5) * 180 / Math.PI;
+                var want = clamp(tilt, -22, 22) * facing;
+                angle += (want - angle) * .12;
+
+                var bob = Math.sin(t / 260) * 3;                 // viegla lidošanas šūpošanās
+                var px = pos.x - flip * OFFSET_X;
+                var py = pos.y + OFFSET_Y + bob;
+
+                img.style.transform =
+                    'translate(' + (px - NOSE_X * w) + 'px,' + (py - NOSE_Y * h) + 'px) ' +
+                    'rotate(' + angle.toFixed(2) + 'deg) scale(' + flip.toFixed(3) + ', 1)';
+
+                // zvaigznīšu / sniegpārslu pēdas aiz kamanu gala
+                var speed = Math.hypot(vxS, vyS);
+                if (active && speed > 2.2 && t - lastSpark > 45) {
+                    lastSpark = t;
+                    sparkle(px - facing * (NOSE_X - .08) * w, py + (.62 - NOSE_Y) * h + (Math.random() - .5) * 14);
+                }
+            }
+            requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame);
+    })();
+    </script>
+    <script src="egles-zari.js" defer></script>
+    <script src="egles-virtene.js" defer></script>
 </body>
 </html>
